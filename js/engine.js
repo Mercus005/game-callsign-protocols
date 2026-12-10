@@ -14,12 +14,7 @@ const onlineCount = (team, role) => members(team, role).filter(([id]) => isOnlin
 const majority = (count, team, role) => count * 2 > onlineCount(team, role);
 const remaining = (t) => S.cards.filter((c) => c.o === t && !c.r).length;
 const scoreLine = () => `Ion ${remaining("a")} · Nova ${remaining("b")} left`;
-const guessesText = (left, n) =>
-  left > 9
-    ? "Unlimited guesses"
-    : n && left === 1
-      ? "Bonus guess left"
-      : `${left} guess${left === 1 ? "" : "es"} left`;
+const guessesText = (left) => (left === 1 ? "Bonus guess left" : `${left} guesses left`);
 const captainUp = () => `${TN[S.turn]} Captain is up`;
 
 const fresh = () => ({
@@ -131,7 +126,7 @@ function doGuess(i) {
     return ev("bad", title, `${captainUp()}. ${scoreLine()}`);
   }
   if (--S.left > 0)
-    return ev("ok", "Target locked", `${scoreLine()}. ${guessesText(S.left, S.clue.n)}`);
+    return ev("ok", "Target locked", `${scoreLine()}. ${guessesText(S.left)}`);
   endTurn();
   ev("ok", "Out of guesses", `${captainUp()}. ${scoreLine()}`);
 }
@@ -223,10 +218,10 @@ const ACTIONS = {
     const onBoard = S.cards.some((c) => !c.r && c.w === word.toLowerCase());
     if (S.phase !== "play" || !w.turn || !w.cap || S.clue) return false;
     if (!/^[A-Za-z-]+$/.test(word) || onBoard) return false;
-    const n = Math.max(0, Math.min(9, m.n | 0));
-    Object.assign(S, { clue: { w: word.slice(0, 24), n }, left: n ? n + 1 : 99, votes: {} });
+    const n = Math.max(1, Math.min(9, m.n | 0));
+    Object.assign(S, { clue: { w: word.slice(0, 24), n }, left: n + 1, votes: {} });
     armTimer(3);
-    ev("turn", `Clue: ${S.clue.w} ×${n || "∞"}`, `${TN[S.turn]} crew, vote together`);
+    ev("turn", `Clue: ${S.clue.w} ×${n}`, `${TN[S.turn]} crew, vote together`);
   },
   vote(pid, m, w) {
     const card = S.cards[m.i];

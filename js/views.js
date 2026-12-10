@@ -107,8 +107,8 @@ function statusHTML() {
   if (V.phase === "over")
     return `<strong>${TN[V.win]} wins round ${V.round}.</strong><br>${esc(V.msg)}`;
   if (!V.clue) return `<strong>${TN[V.turn]} Captain</strong> is composing a clue.`;
-  const left = guessesText(V.left, V.clue.n);
-  return `<span class="pill ${V.turn}">${esc(V.clue.w)} ×${V.clue.n || "∞"}</span><br>${left}`;
+  const left = guessesText(V.left);
+  return `<span class="pill ${V.turn}">${esc(V.clue.w)} ×${V.clue.n}</span><br>${left}`;
 }
 
 const timerHTML = () =>
@@ -159,7 +159,7 @@ function boardHTML(P) {
 }
 
 const clueFormHTML = () =>
-  `<div class="panel row"><input id="cw" placeholder="One-word clue" maxlength="24" autocomplete="off"><select id="cn" style="max-width:80px" title="How many words the clue links to. That is how many guesses your crew gets. The infinity option means no limit.">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<option value="${n}">${n || "∞"}</option>`).join("")}</select><button class="btn go" data-a="clue" style="flex:1" data-tip="Send the clue to your crew">Transmit</button></div>`;
+  `<div class="panel row"><input id="cw" placeholder="One-word clue" maxlength="24" autocomplete="off"><select id="cn" style="max-width:80px" title="How many words the clue links to. Your crew gets that many guesses plus one bonus guess.">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<option>${n}</option>`).join("")}</select><button class="btn go" data-a="clue" style="flex:1" data-tip="Send the clue to your crew">Transmit</button></div>`;
 
 function voteHTML() {
   const locks = (V.votes[me.id] || [])
