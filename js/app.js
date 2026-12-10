@@ -49,6 +49,9 @@ function tick() {
 }
 
 function enter(connect) {
+  if (typeof Peer === "undefined")
+    return toast("Could not load the networking library. Check your connection.");
+  if (peer) return toast("Already connecting. Give it a moment.");
   me.name = ($("#nm").value.trim() || "Cadet").slice(0, MAX_NAME);
   store("csn", me.name);
   connect();
@@ -140,6 +143,10 @@ const CLICK = {
   leave() {
     if (!isHost || confirm("Close the room for everyone?")) leaveRoom();
   },
+  back() {
+    if (V.phase === "over" || confirm("Stop the game and return everyone to the lobby?"))
+      send({ t: "back" });
+  },
   mute: toggleMute,
   clue: submitClue,
 };
@@ -159,6 +166,7 @@ document.addEventListener("change", (e) => {
   const { id, value, files } = e.target;
   if (id === "pk") send({ t: "pack", v: value });
   if (id === "tm") send({ t: "timer", v: +value });
+  if (id === "tw") send({ t: "twist", v: value });
   if (id === "pf" && files[0]) importPacks(files[0]);
 });
 
@@ -186,7 +194,7 @@ try {
   me.name = localStorage.csn || "";
   mute = localStorage.csm === "1";
 } catch (_) {}
-window.addEventListener("pagehide", () => peer && leaveRoom());
+window.addEventListener("pagehide", (e) => !e.persisted && peer && leaveRoom());
 setInterval(tick, 250);
 $("#snd").innerHTML = sndIcon();
 render();

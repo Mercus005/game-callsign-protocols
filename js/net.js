@@ -1,5 +1,5 @@
-const PING_MS = 3000;
-const DEAD_MS = 10000;
+const PING_MS = 4000;
+const DEAD_MS = 25000;
 let peer;
 let hc = null;
 let isHost = false;
@@ -30,6 +30,8 @@ function dropConn(id) {
   delete lastHeard[id];
   conn.close();
   if (S.phase === "lobby") delete S.players[id];
+  delete S.votes[id];
+  delete S.skipV[id];
   broadcast();
 }
 
@@ -73,7 +75,15 @@ function hostRoom() {
     act("host", { t: "join", name: me.name });
   });
   peer.on("error", (e) => {
-    if (e.type !== "unavailable-id") return toast("Link failed: " + e.type);
+    if (e.type !== "unavailable-id") {
+      if (!S.code) {
+        peer.destroy();
+        peer = S = null;
+        isHost = false;
+        me.id = null;
+      }
+      return toast("Link failed: " + e.type);
+    }
     peer.destroy();
     hostRoom();
   });
@@ -85,6 +95,7 @@ function hostRoom() {
     });
     c.on("data", (m) => {
       lastHeard[c.peer] = Date.now();
+      if (!m || typeof m !== "object") return;
       if (m.t === "leave") return dropConn(c.peer);
       act(c.peer, m);
     });
@@ -109,7 +120,12 @@ function joinRoom(code) {
     });
     conn.on("close", () => hc === conn && leaveRoom("Disconnected from the room."));
   });
-  peer.on("error", (e) =>
-    toast(e.type === "peer-unavailable" ? "No room with that code." : "Link failed: " + e.type),
-  );
+  peer.on("error", (e) => {
+    if (!V) {
+      peer.destroy();
+      peer = hc = null;
+      me.id = null;
+    }
+    toast(e.type === "peer-unavailable" ? "No room with that code." : "Link failed: " + e.type);
+  });
 }

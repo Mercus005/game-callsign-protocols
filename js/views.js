@@ -27,7 +27,7 @@ function homeHTML() {
   return `<div class="home"><div class="hero"><div class="tag">Mission control / multiplayer</div><h1>Callsign<br>Protocols</h1><p>Ground Patrol to Rocky, question?</p></div><div><div class="panel"><label>Your callsign<input id="nm" maxlength="15" value="${esc(me.name)}" placeholder="Name"></label>
  <button class="btn go" data-a="host">Open a room</button>
  <div class="row"><input id="cd" maxlength="4" placeholder="Room code" autocapitalize="characters" value="${esc((new URLSearchParams(location.search).get("room") || "").toUpperCase().slice(0, 4))}"><button class="btn" data-a="join">Join room</button></div></div>
- <details class="panel"><summary>How to play</summary><p style="text-align:left">Each team has one Captain and a Crew. Captains take turns drafting 17 words from the board in secret: 9 for the team that goes first, 8 for the other. Then Captains give one-word clues plus a number. Crew members mark the words they like, and any one of them can lock a marked word in to flip it. A clue allows its number of guesses plus one bonus guess, and the Crew can end the turn whenever they like. Find all your team's words first, and avoid the black hole.</p></details></div></div>`;
+ <details class="panel"><summary>How to play</summary><p style="text-align:left">Each team has one Captain and a Crew. Captains take turns drafting 17 words from the board in secret: 9 for the team that goes first, 8 for the other. Then Captains give one-word clues plus a number. Crew members mark the words they like, and any one of them can lock a marked word in to flip it. A clue allows its number of guesses plus one bonus guess. The Crew must make at least one guess each turn and can stop after that. The host can switch on a rule twist in the lobby. Find all your team's words first, and avoid the black hole.</p></details></div></div>`;
 }
 function teamCol(t) {
   const ps = Object.entries(V.players).filter(([, p]) => p.team === t);
@@ -65,6 +65,10 @@ function lobbyHTML() {
   const hostUI = isHost
     ? `<div class="panel"><label>Word pack<select id="pk" title="Mixed combines every pack">${opts}</select></label>
  <label>Turn timer<select id="tm" title="Draft picks get this long, clues twice as long, guessing three times. When it runs out, the other team can vote to skip the turn (a skipped draft turn drafts a random word).">${[0, 30, 60, 90].map((v) => `<option value="${v}"${V.timer === v ? " selected" : ""}>${v ? v + "s base" : "Off"}</option>`).join("")}</select></label>
+ <label>Twist<select id="tw" title="Optional rule twist">${Object.entries(TWISTS)
+   .map(([v, [name]]) => `<option value="${v}"${V.twist === v ? " selected" : ""}>${name}</option>`)
+   .join("")}</select></label>
+ <p>${TWISTS[V.twist][1]}</p>
  <button class="btn go" data-a="start" data-tip="Deal the board and start the captains' draft"${ready(V) ? "" : " disabled"}>Launch round</button>
  <p>${["a", "b"].map((t) => (!has(V, t, "cap") ? TN[t] + " needs a Captain" : !has(V, t, "crew") ? TN[t] + " needs a Crew member" : "")).filter(Boolean)[0] || "All set. Launch when ready."}</p>${V.round ? '<button class="btn" data-a="reset" data-tip="Set both scores and the round counter back to zero">Reset scores</button>' : ""}</div>${packsHTML()}`
     : `<p>Waiting for the host to launch.</p>`;
@@ -75,8 +79,15 @@ function lobbyHTML() {
 let seen = new Set(),
   seenRound = 0;
 
-const header = (meta) =>
-  `<header class="top"><span class="mark">CALLSIGN<b>/</b>PROTOCOLS</span><span class="meta">${meta}<button class="btn leave" data-a="leave" data-tip="${isHost ? "Closes the room for everyone" : "Return to the home screen"}">${isHost ? "Close room" : "Leave"}</button></span></header>`;
+const header = (meta) => {
+  const warn = V && V.build !== BUILD ? ' <b class="warn">version mismatch, hard refresh</b>' : "";
+  const stop =
+    isHost && V.phase !== "lobby"
+      ? '<button class="btn leave" data-a="back" data-tip="End this game and return everyone to the lobby">Stop game</button>'
+      : "";
+  const leave = `<button class="btn leave" data-a="leave" data-tip="${isHost ? "Closes the room for everyone" : "Return to the home screen"}">${isHost ? "Close room" : "Leave"}</button>`;
+  return `<header class="top"><span class="mark">CALLSIGN<b>/</b>PROTOCOLS</span><span class="meta">${meta} / v${BUILD}${warn}${stop}${leave}</span></header>`;
+};
 const roleLabel = (P) =>
   P.team ? `${TN[P.team]} ${P.role === "cap" ? "Captain" : "Crew"}` : "Observer";
 const targetCount = (t) => (V.first === t ? 9 : 8);
@@ -94,10 +105,15 @@ function sideHTML(t) {
       })
       .join("") || "<li>-</li>";
   const drafted = V.first === t ? Math.ceil(V.pick / 2) : Math.floor(V.pick / 2);
-  const progress =
+  const base =
     V.phase === "draft"
       ? `${drafted}/${targetCount(t)} drafted`
       : `${targetCount(t) - foundCount(t)} to find`;
+  const shield =
+    V.twist === "shield" && V.phase !== "draft"
+      ? ` · shield ${V.shield[t] ? "ready" : "used"}`
+      : "";
+  const progress = base + shield;
   return `<div class="tag">Team ${TN[t]}${isActive(t) ? " / active" : ""}</div><div class="big" data-tip="Rounds won this session">${V.score[t]}</div><div class="rem" data-tip="Words this team still has to find">${progress}</div><div class="roster"><h3>Captain</h3><ul>${names("cap")}</ul><h3>Crew</h3><ul>${names("crew")}</ul></div>`;
 }
 
@@ -169,7 +185,7 @@ function voteHTML() {
     )
     .join("");
   const idle = '<button class="btn go" disabled>Lock in</button>';
-  return `<p>Tap words to mark them for your crew. Any crew member can lock in one of their own marks.</p><div class="row locks">${locks || idle}<button class="btn" data-a="end" data-tip="Stop guessing and pass the turn">End turn</button></div>`;
+  return `<p>Tap words to mark them for your crew. Marks stay until the turn ends. Any crew member can lock in one of their own marks.</p><div class="row locks">${locks || idle}<button class="btn" data-a="end"${V.used ? "" : " disabled"} data-tip="${V.used ? "Stop guessing and pass the turn" : "Make at least one guess first"}">End turn</button></div>`;
 }
 
 function toolHTML(P) {
@@ -199,7 +215,7 @@ function lateHTML(P) {
 function controlsHTML(P) {
   const host =
     isHost && V.phase !== "over"
-      ? `<details class="panel" id="hc"${hostOpen ? " open" : ""}><summary data-tip="Moderation tools">Host controls</summary><div class="row">${V.phase === "play" ? '<button class="btn" data-a="skip" data-tip="Pass the turn to the other team">Skip turn</button>' : ""}<button class="btn" data-a="back" data-tip="Abandon this round and return to the lobby">End round</button></div></details>`
+      ? `<details class="panel" id="hc"${hostOpen ? " open" : ""}><summary data-tip="Moderation tools">Host controls</summary><div class="row"><button class="btn" data-a="skip" data-tip="Pass the turn, or auto-pick a word during the draft">Skip turn</button><button class="btn" data-a="back" data-tip="Abandon this round and return to the lobby">End round</button></div></details>`
       : "";
   const join = P.team
     ? ""
@@ -216,7 +232,7 @@ const logHTML = () =>
 
 function gameHTML() {
   const P = V.players[me.id] || {};
-  return `<div class="shell">${header(`Room ${V.code} / Round ${V.round} / ${roleLabel(P)}`)}
+  return `<div class="shell">${header(`Room ${V.code} / Round ${V.round} / ${roleLabel(P)}${V.twist !== "none" ? ` / ${TWISTS[V.twist][0]}` : ""}`)}
  <aside class="teams"><section class="side a${isActive("a") ? " on" : ""}">${sideHTML("a")}</section><section class="side b${isActive("b") ? " on" : ""}">${sideHTML("b")}</section></aside>
  <main class="main"><div class="status">${statusHTML()}</div>${timerHTML()}<div class="board">${boardHTML(P)}</div><div class="tool">${lateHTML(P)}${toolHTML(P)}${controlsHTML(P)}</div></main>
  ${logHTML()}</div>`;
