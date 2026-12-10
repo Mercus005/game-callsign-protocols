@@ -49,7 +49,7 @@ function tick() {
 }
 
 function enter(connect) {
-  me.name = $("#nm").value.trim() || "Cadet";
+  me.name = ($("#nm").value.trim() || "Cadet").slice(0, MAX_NAME);
   store("csn", me.name);
   connect();
   toast("Establishing link...");
@@ -136,8 +136,10 @@ const CLICK = {
   exppack: exportPacks,
   imppack: () => $("#pf").click(),
   kick: (d) => send({ t: "kick", id: d.id }),
-  pass: () => send({ t: "decide", v: "pass" }),
-  risk: () => send({ t: "decide", v: "risk" }),
+  lock: (d) => send({ t: "lock", i: +d.card }),
+  leave() {
+    if (!isHost || confirm("Close the room for everyone?")) leaveRoom();
+  },
   mute: toggleMute,
   clue: submitClue,
 };
@@ -184,6 +186,7 @@ try {
   me.name = localStorage.csn || "";
   mute = localStorage.csm === "1";
 } catch (_) {}
+window.addEventListener("pagehide", () => peer && leaveRoom());
 setInterval(tick, 250);
 $("#snd").innerHTML = sndIcon();
 render();

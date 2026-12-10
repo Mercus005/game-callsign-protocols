@@ -1,6 +1,7 @@
 const TN = { a: "Ion", b: "Nova" };
 const BOARD_SIZE = 25;
 const DRAFT_PICKS = 17;
+const MAX_NAME = 15;
 let S = null;
 
 const other = (t) => (t === "a" ? "b" : "a");
@@ -13,7 +14,12 @@ const onlineCount = (team, role) => members(team, role).filter(([id]) => isOnlin
 const majority = (count, team, role) => count * 2 > onlineCount(team, role);
 const remaining = (t) => S.cards.filter((c) => c.o === t && !c.r).length;
 const scoreLine = () => `Ion ${remaining("a")} · Nova ${remaining("b")} left`;
-const guessesText = (n) => (n > 9 ? "Unlimited guesses" : `${n} guess${n === 1 ? "" : "es"} left`);
+const guessesText = (left, n) =>
+  left > 9
+    ? "Unlimited guesses"
+    : n && left === 1
+      ? "Bonus guess left"
+      : `${left} guess${left === 1 ? "" : "es"} left`;
 const captainUp = () => `${TN[S.turn]} Captain is up`;
 
 const fresh = () => ({
@@ -29,7 +35,6 @@ const fresh = () => ({
   clue: null,
   left: 0,
   votes: {},
-  dec: {},
   late: false,
   skipV: {},
   dl: 0,
@@ -44,7 +49,7 @@ const fresh = () => ({
 
 function ev(kind, title, sub) {
   S.ev = { id: S.ev.id + 1, k: kind, t: title, s: sub };
-  S.log = [...S.log, { t: title, s: sub }].slice(-40);
+  S.log = [...S.log, { t: title, s: sub }].slice(-120);
 }
 
 function armTimer(multiplier) {
@@ -102,7 +107,7 @@ function doPick(i) {
 }
 
 function endTurn() {
-  Object.assign(S, { turn: other(S.turn), clue: null, left: 0, votes: {}, dec: {} });
+  Object.assign(S, { turn: other(S.turn), clue: null, left: 0, votes: {} });
   armTimer(2);
 }
 
@@ -125,9 +130,10 @@ function doGuess(i) {
     const title = card.o === "n" ? "Lost in the dust" : `${TN[card.o]} scores a word`;
     return ev("bad", title, `${captainUp()}. ${scoreLine()}`);
   }
-  if (--S.left > 0) return ev("ok", "Target locked", `${scoreLine()}. ${guessesText(S.left)}`);
-  S.dec = {};
-  ev("ok", "Clue complete", `${scoreLine()}. Pass the turn or risk another guess`);
+  if (--S.left > 0)
+    return ev("ok", "Target locked", `${scoreLine()}. ${guessesText(S.left, S.clue.n)}`);
+  endTurn();
+  ev("ok", "Out of guesses", `${captainUp()}. ${scoreLine()}`);
 }
 
 function expire() {
@@ -147,14 +153,6 @@ function skipTurn() {
   ev("turn", captainUp(), `Skipped by vote. ${scoreLine()}`);
 }
 
-const tally = (votes, team) => {
-  const counts = {};
-  Object.entries(votes).forEach(([id, v]) => {
-    if (S.players[id] && S.players[id].team === team) counts[v] = (counts[v] || 0) + 1;
-  });
-  return counts;
-};
-
 const who = (pid) => {
   const p = S.players[pid];
   return {
@@ -170,7 +168,7 @@ const crewTurn = (w) => S.phase === "play" && w.turn && w.crew && S.clue;
 const ACTIONS = {
   join(pid, m, w) {
     if (w.p) return false;
-    S.players[pid] = { name: String(m.name || "Cadet").slice(0, 16), team: null, role: null };
+    S.players[pid] = { name: String(m.name || "Cadet").slice(0, MAX_NAME), team: null, role: null };
   },
   role(pid, m, w) {
     const allowed = S.phase === "lobby" || (m.role === "crew" && !w.cap);
@@ -226,38 +224,21 @@ const ACTIONS = {
     if (S.phase !== "play" || !w.turn || !w.cap || S.clue) return false;
     if (!/^[A-Za-z-]+$/.test(word) || onBoard) return false;
     const n = Math.max(0, Math.min(9, m.n | 0));
-    Object.assign(S, { clue: { w: word.slice(0, 24), n }, left: n || 99, votes: {}, dec: {} });
+    Object.assign(S, { clue: { w: word.slice(0, 24), n }, left: n ? n + 1 : 99, votes: {} });
     armTimer(3);
     ev("turn", `Clue: ${S.clue.w} ×${n || "∞"}`, `${TN[S.turn]} crew, vote together`);
   },
   vote(pid, m, w) {
     const card = S.cards[m.i];
-    if (!crewTurn(w) || S.left <= 0 || !card || card.r) return false;
-    if (S.votes[pid] === m.i) delete S.votes[pid];
-    else S.votes[pid] = m.i;
+    if (!crewTurn(w) || !card || card.r) return false;
+    const marks = S.votes[pid] || [];
+    S.votes[pid] = marks.includes(m.i) ? marks.filter((i) => i !== m.i) : [...marks, m.i];
   },
   lock(pid, m, w) {
-    if (!crewTurn(w) || S.left <= 0) return false;
-    const counts = tally(S.votes, S.turn);
-    const lead = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
-    if (lead === undefined || !majority(counts[lead], S.turn, "crew")) return false;
-    doGuess(+lead);
-  },
-  decide(pid, m, w) {
-    if (!crewTurn(w) || S.left !== 0 || !["pass", "risk"].includes(m.v)) return false;
-    S.dec[pid] = m.v;
-    const count = Object.keys(S.dec).filter(
-      (id) => S.dec[id] === m.v && S.players[id] && S.players[id].team === S.turn,
-    ).length;
-    if (!majority(count, S.turn, "crew")) return;
-    S.dec = {};
-    if (m.v === "pass") {
-      endTurn();
-      ev("turn", captainUp(), `Turn passed. ${scoreLine()}`);
-    } else {
-      S.left = 1;
-      ev("turn", "Risk taken", `One more guess. A miss ends the turn. ${scoreLine()}`);
-    }
+    const card = S.cards[m.i];
+    const marked = (S.votes[pid] || []).includes(m.i);
+    if (!crewTurn(w) || !card || card.r || !marked) return false;
+    doGuess(m.i);
   },
   end(pid, m, w) {
     if (!crewTurn(w)) return false;
@@ -287,7 +268,6 @@ function viewFor(pid) {
   const sees = (S.players[pid] && S.players[pid].role === "cap") || S.phase === "over";
   return {
     ...S,
-    crewN: onlineCount(S.turn, "crew"),
     skipN: onlineCount(other(S.turn)),
     rem: S.dl ? Math.max(0, S.dl - Date.now()) : 0,
     tot: S.dlT,

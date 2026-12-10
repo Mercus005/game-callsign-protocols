@@ -24,10 +24,10 @@ const ICON = {
   ],
 };
 function homeHTML() {
-  return `<div class="home"><div class="hero"><div class="tag">Mission control / multiplayer</div><h1>Callsign<br>Protocols</h1><p>Ground Patrol to Rocky, question?</p></div><div><div class="panel"><label>Your callsign<input id="nm" maxlength="16" value="${esc(me.name)}" placeholder="Name"></label>
+  return `<div class="home"><div class="hero"><div class="tag">Mission control / multiplayer</div><h1>Callsign<br>Protocols</h1><p>Ground Patrol to Rocky, question?</p></div><div><div class="panel"><label>Your callsign<input id="nm" maxlength="15" value="${esc(me.name)}" placeholder="Name"></label>
  <button class="btn go" data-a="host">Open a room</button>
  <div class="row"><input id="cd" maxlength="4" placeholder="Room code" autocapitalize="characters" value="${esc((new URLSearchParams(location.search).get("room") || "").toUpperCase().slice(0, 4))}"><button class="btn" data-a="join">Join room</button></div></div>
- <details class="panel"><summary>How to play</summary><p style="text-align:left">Each team has one Captain and a Crew. Captains take turns drafting 17 words from the board in secret: 9 for the team that goes first, 8 for the other. Then Captains give one-word clues plus a number. The Crew votes on a word, then locks it in to flip it. When the clue's guesses are used up, the Crew can pass or risk another guess. Find all your team's words first, and avoid the black hole.</p></details></div></div>`;
+ <details class="panel"><summary>How to play</summary><p style="text-align:left">Each team has one Captain and a Crew. Captains take turns drafting 17 words from the board in secret: 9 for the team that goes first, 8 for the other. Then Captains give one-word clues plus a number. Crew members mark the words they like, and any one of them can lock a marked word in to flip it. A clue allows its number of guesses plus one bonus guess, and the Crew can end the turn whenever they like. Find all your team's words first, and avoid the black hole.</p></details></div></div>`;
 }
 function teamCol(t) {
   const ps = Object.entries(V.players).filter(([, p]) => p.team === t);
@@ -76,7 +76,7 @@ let seen = new Set(),
   seenRound = 0;
 
 const header = (meta) =>
-  `<header class="top"><span class="mark">CALLSIGN<b>/</b>PROTOCOLS</span><span class="meta">${meta}</span></header>`;
+  `<header class="top"><span class="mark">CALLSIGN<b>/</b>PROTOCOLS</span><span class="meta">${meta}<button class="btn leave" data-a="leave" data-tip="${isHost ? "Closes the room for everyone" : "Return to the home screen"}">${isHost ? "Close room" : "Leave"}</button></span></header>`;
 const roleLabel = (P) =>
   P.team ? `${TN[P.team]} ${P.role === "cap" ? "Captain" : "Crew"}` : "Observer";
 const targetCount = (t) => (V.first === t ? 9 : 8);
@@ -89,11 +89,7 @@ function sideHTML(t) {
       .filter(([, p]) => p.team === t && p.role === role)
       .map(([id, p]) => {
         const voted =
-          V.phase === "play" &&
-          V.turn === t &&
-          role === "crew" &&
-          V.votes &&
-          V.votes[id] !== undefined;
+          V.phase === "play" && V.turn === t && role === "crew" && (V.votes[id] || []).length > 0;
         return `<li>${esc(p.name)}${id === me.id ? " <em>you</em>" : ""}${voted ? ' <b class="ok">VOTED</b>' : ""}</li>`;
       })
       .join("") || "<li>-</li>";
@@ -111,7 +107,7 @@ function statusHTML() {
   if (V.phase === "over")
     return `<strong>${TN[V.win]} wins round ${V.round}.</strong><br>${esc(V.msg)}`;
   if (!V.clue) return `<strong>${TN[V.turn]} Captain</strong> is composing a clue.`;
-  const left = V.left === 0 ? "Clue complete. Pass or risk another guess" : guessesText(V.left);
+  const left = guessesText(V.left, V.clue.n);
   return `<span class="pill ${V.turn}">${esc(V.clue.w)} ×${V.clue.n || "∞"}</span><br>${left}`;
 }
 
@@ -131,21 +127,26 @@ function cardTip(c, voters, P) {
   const mine = P.team === V.turn;
   if (V.phase === "draft" && P.role === "cap" && mine) return "Draft this word for your crew";
   if (V.phase === "play" && V.clue && V.left > 0 && P.role === "crew" && mine)
-    return "Vote to guess this word" + (voters.length ? `. Votes: ${voters.join(", ")}` : "");
+    return (
+      "Mark this word for your crew" + (voters.length ? `. Marked by: ${voters.join(", ")}` : "")
+    );
   return "";
 }
+
+const voterTag = (names) =>
+  names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2}` : "");
 
 function cardHTML(c, i, P) {
   const flip = c.r && !seen.has(i);
   if (c.r) seen.add(i);
-  const voters = Object.entries(V.votes || {})
-    .filter(([, v]) => v === i)
+  const voters = Object.entries(V.votes)
+    .filter(([, marks]) => marks.includes(i))
     .map(([id]) => (V.players[id] ? V.players[id].name : ""));
-  const mine = V.votes && V.votes[me.id] === i ? " mine" : "";
+  const mine = (V.votes[me.id] || []).includes(i) ? " mine" : "";
   const state = c.r ? `r ${c.o}${flip ? " flip" : ""}` : (c.o ? `hint ${c.o}` : "") + mine;
   const tip = cardTip(c, voters, P);
   const art = ICON[c.o] ? icon(ICON[c.o][i % ICON[c.o].length]) : "";
-  const badge = voters.length ? `<i class="vote">${voters.length}</i>` : "";
+  const badge = voters.length ? `<i class="vote">${esc(voterTag(voters))}</i>` : "";
   return `<button class="card ${state}" data-i="${i}"${tip ? ` data-tip="${esc(tip)}"` : ""}${c.r ? " disabled" : ""}><span class="fr"><i class="ix">${String(i + 1).padStart(2, "0")}</i><span class="w">${esc(c.w)}</span>${badge}</span><span class="bk">${art}<span class="w">${esc(c.w)}</span></span></button>`;
 }
 
@@ -160,19 +161,15 @@ function boardHTML(P) {
 const clueFormHTML = () =>
   `<div class="panel row"><input id="cw" placeholder="One-word clue" maxlength="24" autocomplete="off"><select id="cn" style="max-width:80px" title="How many words the clue links to. That is how many guesses your crew gets. The infinity option means no limit.">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<option value="${n}">${n || "∞"}</option>`).join("")}</select><button class="btn go" data-a="clue" style="flex:1" data-tip="Send the clue to your crew">Transmit</button></div>`;
 
-function decisionHTML() {
-  const votes = Object.values(V.dec || {});
-  const pass = votes.filter((x) => x === "pass").length;
-  const risk = votes.filter((x) => x === "risk").length;
-  return `<p>All guesses used. Pass the turn, or risk one more guess. A miss ends the turn. ${pass + risk}/${V.crewN} voted.</p><div class="row"><button class="btn" data-a="pass" data-tip="Keep the points and hand the turn over">Pass turn${pass ? ` (${pass})` : ""}</button><button class="btn go" data-a="risk" data-tip="Take one more guess. A wrong one ends your turn">Risk a guess${risk ? ` (${risk})` : ""}</button></div>`;
-}
-
 function voteHTML() {
-  const counts = {};
-  Object.values(V.votes || {}).forEach((v) => (counts[v] = (counts[v] || 0) + 1));
-  const lead = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
-  const canLock = lead !== undefined && counts[lead] * 2 > V.crewN;
-  return `<p>Tap a word to vote, then lock it in. ${Object.keys(V.votes || {}).length}/${V.crewN} voted.</p><div class="row"><button class="btn go" data-a="lock"${canLock ? "" : " disabled"} data-tip="Reveal the leading word once most of the crew agrees">Lock in${canLock ? " " + esc(V.cards[lead].w) : ""}</button><button class="btn" data-a="end" data-tip="Stop guessing and pass the turn">End turn</button></div>`;
+  const locks = (V.votes[me.id] || [])
+    .map(
+      (i) =>
+        `<button class="btn go" data-a="lock" data-card="${i}" data-tip="Reveal this word now. The rest of the crew does not need to agree">Lock in ${esc(V.cards[i].w)}</button>`,
+    )
+    .join("");
+  const idle = '<button class="btn go" disabled>Lock in</button>';
+  return `<p>Tap words to mark them for your crew. Any crew member can lock in one of their own marks.</p><div class="row locks">${locks || idle}<button class="btn" data-a="end" data-tip="Stop guessing and pass the turn">End turn</button></div>`;
 }
 
 function toolHTML(P) {
@@ -187,7 +184,7 @@ function toolHTML(P) {
       : "<p>Waiting for the host.</p>";
   }
   if (!V.clue) return P.role === "cap" && mine ? clueFormHTML() : "";
-  if (P.role === "crew" && mine) return V.left === 0 ? decisionHTML() : voteHTML();
+  if (P.role === "crew" && mine) return voteHTML();
   return "";
 }
 
@@ -211,16 +208,16 @@ function controlsHTML(P) {
 }
 
 const logHTML = () =>
-  `<h3>Transmission log</h3><ul class="log">${V.log
-    .slice(-8)
+  `<aside class="logcol"><h3>Transmission log</h3><ul class="log">${V.log
+    .slice()
     .reverse()
     .map((l) => `<li><b>${esc(l.t)}</b>${esc(l.s)}</li>`)
-    .join("")}</ul>`;
+    .join("")}</ul></aside>`;
 
 function gameHTML() {
   const P = V.players[me.id] || {};
   return `<div class="shell">${header(`Room ${V.code} / Round ${V.round} / ${roleLabel(P)}`)}
- <aside class="side a${isActive("a") ? " on" : ""}">${sideHTML("a")}</aside>
- <main class="main"><div class="status">${statusHTML()}</div>${timerHTML()}<div class="board">${boardHTML(P)}</div><div class="tool">${lateHTML(P)}${toolHTML(P)}${controlsHTML(P)}</div>${logHTML()}</main>
- <aside class="side b${isActive("b") ? " on" : ""}">${sideHTML("b")}</aside></div>`;
+ <aside class="teams"><section class="side a${isActive("a") ? " on" : ""}">${sideHTML("a")}</section><section class="side b${isActive("b") ? " on" : ""}">${sideHTML("b")}</section></aside>
+ <main class="main"><div class="status">${statusHTML()}</div>${timerHTML()}<div class="board">${boardHTML(P)}</div><div class="tool">${lateHTML(P)}${toolHTML(P)}${controlsHTML(P)}</div></main>
+ ${logHTML()}</div>`;
 }

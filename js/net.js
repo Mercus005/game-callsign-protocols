@@ -1,7 +1,11 @@
+const PING_MS = 3000;
+const DEAD_MS = 10000;
 let peer;
 let hc = null;
 let isHost = false;
+let hostHeard = 0;
 const conns = {};
+const lastHeard = {};
 const me = { id: null, name: "" };
 
 function setView(view) {
@@ -18,6 +22,45 @@ function broadcast() {
 }
 
 const send = (m) => (isHost ? act("host", m) : hc && hc.open && hc.send(m));
+
+function dropConn(id) {
+  const conn = conns[id];
+  if (!conn) return;
+  delete conns[id];
+  delete lastHeard[id];
+  conn.close();
+  if (S.phase === "lobby") delete S.players[id];
+  broadcast();
+}
+
+function leaveRoom(message) {
+  const closing = peer;
+  if (isHost) Object.values(conns).forEach((c) => c.open && c.send({ t: "bye" }));
+  else if (hc && hc.open) hc.send({ t: "leave" });
+  setTimeout(() => closing && closing.destroy(), 300);
+  Object.keys(conns).forEach((id) => delete conns[id]);
+  peer = hc = S = V = null;
+  isHost = false;
+  dl = 0;
+  lastEv = null;
+  me.id = null;
+  render();
+  if (message) toast(message);
+}
+
+function keepAlive() {
+  const now = Date.now();
+  if (isHost) {
+    Object.entries(conns).forEach(([id, c]) => {
+      if (now - lastHeard[id] > DEAD_MS) return dropConn(id);
+      if (c.open) c.send({ t: "ping" });
+    });
+  } else if (hc && hc.open) {
+    hc.send({ t: "ping" });
+    if (now - hostHeard > DEAD_MS) leaveRoom("Lost contact with the host.");
+  }
+}
+setInterval(keepAlive, PING_MS);
 
 function hostRoom() {
   isHost = true;
@@ -36,14 +79,16 @@ function hostRoom() {
   });
   peer.on("disconnected", () => peer.reconnect());
   peer.on("connection", (c) => {
-    c.on("open", () => (conns[c.peer] = c));
-    c.on("data", (m) => act(c.peer, m));
-    c.on("close", () => {
-      delete conns[c.peer];
-      if (S.phase !== "lobby") return;
-      delete S.players[c.peer];
-      broadcast();
+    c.on("open", () => {
+      conns[c.peer] = c;
+      lastHeard[c.peer] = Date.now();
     });
+    c.on("data", (m) => {
+      lastHeard[c.peer] = Date.now();
+      if (m.t === "leave") return dropConn(c.peer);
+      act(c.peer, m);
+    });
+    c.on("close", () => dropConn(c.peer));
   });
 }
 
@@ -51,14 +96,18 @@ function joinRoom(code) {
   peer = new Peer();
   peer.on("open", (id) => {
     me.id = id;
-    hc = peer.connect("callsign-" + code, { reliable: true });
-    hc.on("open", () => hc.send({ t: "join", name: me.name }));
-    hc.on("data", (m) => m.t === "s" && setView(m.s));
-    hc.on("close", () => {
-      V = null;
-      render();
-      toast("Disconnected from the room.");
+    const conn = peer.connect("callsign-" + code, { reliable: true });
+    hc = conn;
+    conn.on("open", () => {
+      hostHeard = Date.now();
+      conn.send({ t: "join", name: me.name });
     });
+    conn.on("data", (m) => {
+      hostHeard = Date.now();
+      if (m.t === "s") setView(m.s);
+      if (m.t === "bye") leaveRoom("The host closed the room.");
+    });
+    conn.on("close", () => hc === conn && leaveRoom("Disconnected from the room."));
   });
   peer.on("error", (e) =>
     toast(e.type === "peer-unavailable" ? "No room with that code." : "Link failed: " + e.type),
