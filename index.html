@@ -3,6 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
     <title>Callsign Protocols</title>
     <meta name="description" content="Ground Patrol to Rocky, question?" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -10,7 +15,7 @@
       href="https://fonts.googleapis.com/css2?family=VT323&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="style.css?v=5" />
+    <link rel="stylesheet" href="style.css?v=7" />
   </head>
   <body>
     <div id="app"></div>
@@ -23,12 +28,14 @@
       data-tip="Toggle sound effects"
       aria-label="Toggle sound"
     ></button>
-    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-    <script src="js/util.js?v=5"></script>
-    <script src="js/words.js?v=5"></script>
-    <script src="js/engine.js?v=5"></script>
-    <script src="js/net.js?v=5"></script>
-    <script src="js/views.js?v=5"></script>
-    <script src="js/app.js?v=5"></script>
+    <script src="js/peerjs.min.js"></script>
+    <script src="js/util.js?v=7"></script>
+    <script src="js/words.js?v=7"></script>
+    <script src="js/engine.js?v=7"></script>
+    <script src="js/config.js?v=7"></script>
+    <script src="js/safe.js?v=7"></script>
+    <script src="js/net.js?v=7"></script>
+    <script src="js/views.js?v=7"></script>
+    <script src="js/app.js?v=7"></script>
   </body>
 </html>

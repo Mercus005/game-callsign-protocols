@@ -197,7 +197,7 @@ function skipTurn() {
 }
 
 const who = (pid) => {
-  const p = S.players[pid];
+  const p = Object.hasOwn(S.players, pid) ? S.players[pid] : undefined;
   return {
     p,
     host: pid === "host",

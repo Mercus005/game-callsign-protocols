@@ -7,6 +7,27 @@ let hostHeard = 0;
 const conns = {};
 const lastHeard = {};
 const me = { id: null, name: "" };
+let linking = false;
+
+// STUN alone fails on many home/mobile networks, so we also load TURN relay servers (see js/config.js).
+async function loadIce() {
+  const servers = [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    ...(NET_CONFIG.iceServers || []),
+  ];
+  if (NET_CONFIG.turnApiUrl) {
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 4000);
+      const res = await fetch(NET_CONFIG.turnApiUrl, { signal: ctl.signal });
+      clearTimeout(timer);
+      const list = res.ok ? await res.json() : null;
+      if (Array.isArray(list)) servers.push(...list);
+    } catch (_) {}
+  }
+  return { config: { iceServers: servers } };
+}
 
 function setView(view) {
   V = view;
@@ -65,11 +86,20 @@ function keepAlive() {
 setInterval(keepAlive, PING_MS);
 
 function hostRoom() {
+  if (linking) return;
+  linking = true;
   isHost = true;
   S = fresh();
   me.id = "host";
   const code = Array.from({ length: 4 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ"[rnd(24)]).join("");
-  peer = new Peer("callsign-" + code);
+  loadIce().then((opts) => {
+    linking = false;
+    if (S && isHost) startHost(code, opts);
+  });
+}
+
+function startHost(code, opts) {
+  peer = new Peer("callsign-" + code, opts);
   peer.on("open", () => {
     S.code = code;
     act("host", { t: "join", name: me.name });
@@ -89,6 +119,13 @@ function hostRoom() {
   });
   peer.on("disconnected", () => peer.reconnect());
   peer.on("connection", (c) => {
+    // Refuse odd peer ids (they become object keys and HTML attributes) and absurd player counts.
+    if (!validPeerId(c.peer) || Object.keys(conns).length >= 40) {
+      try {
+        c.close();
+      } catch (_) {}
+      return;
+    }
     c.on("open", () => {
       conns[c.peer] = c;
       lastHeard[c.peer] = Date.now();
@@ -104,18 +141,39 @@ function hostRoom() {
 }
 
 function joinRoom(code) {
-  peer = new Peer();
+  if (linking) return;
+  linking = true;
+  loadIce().then((opts) => {
+    linking = false;
+    startJoin(code, opts);
+  });
+}
+
+function startJoin(code, opts) {
+  const mine = (peer = new Peer(undefined, opts));
   peer.on("open", (id) => {
     me.id = id;
     const conn = peer.connect("callsign-" + code, { reliable: true });
     hc = conn;
+    setTimeout(() => {
+      if (peer === mine && hc === conn && !conn.open && !V) {
+        mine.destroy();
+        peer = hc = null;
+        me.id = null;
+        toast("Could not reach the host. Check the code, or try again.");
+      }
+    }, 20000);
     conn.on("open", () => {
       hostHeard = Date.now();
       conn.send({ t: "join", name: me.name });
     });
     conn.on("data", (m) => {
       hostHeard = Date.now();
-      if (m.t === "s") setView(m.s);
+      if (!m || typeof m !== "object") return;
+      if (m.t === "s") {
+        const view = sanitizeView(m.s);
+        if (view) setView(view);
+      }
       if (m.t === "bye") leaveRoom("The host closed the room.");
     });
     conn.on("close", () => hc === conn && leaveRoom("Disconnected from the room."));

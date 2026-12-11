@@ -34,7 +34,7 @@ function teamCol(t) {
   const cap = ps.find(([, p]) => p.role === "cap"),
     crew = ps.filter(([, p]) => p.role === "crew");
   const nm = ([id, p]) =>
-    `<li>${esc(p.name)}${id === me.id ? " (you)" : ""}${isHost && id !== me.id ? ` <button class="x" data-a="kick" data-id="${id}" data-tip="Remove this player" aria-label="Remove this player">${icon('<path d="M6 6l12 12M18 6L6 18"/>')}</button>` : ""}</li>`;
+    `<li>${esc(p.name)}${id === me.id ? " (you)" : ""}${isHost && id !== me.id ? ` <button class="x" data-a="kick" data-id="${esc(id)}" data-tip="Remove this player" aria-label="Remove this player">${icon('<path d="M6 6l12 12M18 6L6 18"/>')}</button>` : ""}</li>`;
   return `<aside class="side ${t}"><div class="tag">Team ${TN[t]}</div><h3>Captain</h3>
  ${cap ? `<ul>${nm(cap)}</ul>` : `<button class="btn" data-a="role" data-t="${t}" data-r="cap" data-tip="Captains see the key and give clues">Take captain seat</button>`}
  <h3>Crew</h3><ul>${crew.map(nm).join("")}</ul>
@@ -60,7 +60,7 @@ function lobbyHTML() {
     .map(([, p]) => esc(p.name))
     .join(", ");
   const opts = ["Mixed", ...Object.keys(packs())]
-    .map((k) => `<option${k === V.pack ? " selected" : ""}>${k}</option>`)
+    .map((k) => `<option${k === V.pack ? " selected" : ""}>${esc(k)}</option>`)
     .join("");
   const hostUI = isHost
     ? `<div class="panel"><label>Word pack<select id="pk" title="Mixed combines every pack">${opts}</select></label>
@@ -73,7 +73,7 @@ function lobbyHTML() {
  <p>${["a", "b"].map((t) => (!has(V, t, "cap") ? TN[t] + " needs a Captain" : !has(V, t, "crew") ? TN[t] + " needs a Crew member" : "")).filter(Boolean)[0] || "All set. Launch when ready."}</p>${V.round ? '<button class="btn" data-a="reset" data-tip="Set both scores and the round counter back to zero">Reset scores</button>' : ""}</div>${packsHTML()}`
     : `<p>Waiting for the host to launch.</p>`;
   return `<div class="shell">${header("Hangar")}
- ${teamCol("a")}<main class="main"><div class="panel"><div class="tag">Room code</div><div class="code">${V.code}</div><div class="row"><button class="btn" data-a="copycode" data-tip="Copy just the 4-letter code">Copy code</button><button class="btn" data-a="copy" data-tip="Copy a link that fills in the code for your friends">Copy invite link</button></div></div>${idle ? `<p>Unassigned: ${idle}</p>` : ""}${hostUI}</main>${teamCol("b")}</div>`;
+ ${teamCol("a")}<main class="main"><div class="panel"><div class="tag">Room code</div><div class="code">${esc(V.code)}</div><div class="row"><button class="btn" data-a="copycode" data-tip="Copy just the 4-letter code">Copy code</button><button class="btn" data-a="copy" data-tip="Copy a link that fills in the code for your friends">Copy invite link</button></div></div>${idle ? `<p>Unassigned: ${idle}</p>` : ""}${hostUI}</main>${teamCol("b")}</div>`;
 }
 
 let seen = new Set(),
@@ -121,7 +121,7 @@ function statusHTML() {
   if (V.phase === "draft")
     return `<strong>${TN[V.turn]} Captain</strong> is drafting. Pick ${V.pick + 1} of ${DRAFT_PICKS}.`;
   if (V.phase === "over")
-    return `<strong>${TN[V.win]} wins round ${V.round}.</strong><br>${esc(V.msg)}`;
+    return `<strong>${TN[V.win]} wins round ${esc(V.round)}.</strong><br>${esc(V.msg)}`;
   if (!V.clue) return `<strong>${TN[V.turn]} Captain</strong> is composing a clue.`;
   const left = guessesText(V.left);
   return `<span class="pill ${V.turn}">${esc(V.clue.w)} ×${V.clue.n}</span><br>${left}`;
@@ -232,7 +232,7 @@ const logHTML = () =>
 
 function gameHTML() {
   const P = V.players[me.id] || {};
-  return `<div class="shell">${header(`Room ${V.code} / Round ${V.round} / ${roleLabel(P)}${V.twist !== "none" ? ` / ${TWISTS[V.twist][0]}` : ""}`)}
+  return `<div class="shell">${header(`Room ${esc(V.code)} / Round ${esc(V.round)} / ${roleLabel(P)}${V.twist !== "none" ? ` / ${TWISTS[V.twist][0]}` : ""}`)}
  <aside class="teams"><section class="side a${isActive("a") ? " on" : ""}">${sideHTML("a")}</section><section class="side b${isActive("b") ? " on" : ""}">${sideHTML("b")}</section></aside>
  <main class="main"><div class="status">${statusHTML()}</div>${timerHTML()}<div class="board">${boardHTML(P)}</div><div class="tool">${lateHTML(P)}${toolHTML(P)}${controlsHTML(P)}</div></main>
  ${logHTML()}</div>`;
